@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Tierlist de videojuegos</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#f4f4f6;--card:#fff;--tx:#1a1a22;--mu:#6b6b78;--bd:#d8d8e0;--ac:#5b5bf0}
+@media (prefers-color-scheme:dark){:root{--bg:#15151b;--card:#202029;--tx:#ececf2;--mu:#9a9aa8;--bd:#34343f;--ac:#8080ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:0 0 4px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0;position:relative}
+button,label.btn,input{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:8px 12px}
+button,label.btn{cursor:pointer}.pri{background:var(--ac);color:#fff;border-color:var(--ac)}
+#q{flex:1;min-width:200px}
+#res{position:absolute;top:100%;left:0;right:0;z-index:5;background:var(--card);border:1px solid var(--bd);border-radius:8px;display:none;max-height:340px;overflow:auto}
+#res div{display:flex;gap:10px;align-items:center;padding:6px 10px;cursor:pointer}
+#res div:hover{background:var(--bg)}#res img{width:56px;height:38px;object-fit:cover;border-radius:4px;background:#888}
+#cfg{display:none;background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:12px;margin-bottom:8px}
+#cfg input{width:100%;margin:4px 0 10px}
+#st{font-size:13px;color:var(--mu)}
+.tier{display:flex;min-height:116px;margin-bottom:4px;background:var(--card);border:1px solid var(--bd);border-radius:8px;overflow:hidden}
+.lab{width:84px;flex:none;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:700;font-size:20px;padding:6px;color:#111;outline:none;word-break:break-word}
+.zone{flex:1;display:flex;flex-wrap:wrap;gap:4px;padding:4px;align-content:flex-start;min-height:100px}
+.zone.over{background:color-mix(in srgb,var(--ac) 15%,transparent)}
+.pool{border:2px dashed var(--bd);border-radius:8px}
+.g{width:84px;height:112px;border-radius:6px;overflow:hidden;cursor:grab;border:2px solid transparent;background:#888}
+.g img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.g.sel{border-color:var(--ac);box-shadow:0 0 0 2px var(--ac)}
+#pan{display:none;gap:8px;flex-wrap:wrap;align-items:center;background:var(--card);border:1px solid var(--ac);border-radius:8px;padding:8px;margin:8px 0}
+#pan input{flex:1;min-width:140px}
+h2{font-size:15px;margin:16px 0 6px}.hint{color:var(--mu);font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<h1>Mi tierlist de videojuegos</h1>
+<div class="hint">Busca un juego, arrástralo a una fila (o tócalo y toca la fila). Clic en el nombre de una fila para editarlo.</div>
+<div class="bar">
+  <input id="q" placeholder="Buscar videojuego…" autocomplete="off">
+  <label class="btn">Subir portada<input id="up" type="file" accept="image/*" multiple hidden></label>
+  <button id="cb">⚙ Ajustes</button>
+  <div id="res"></div>
+</div>
+<div id="cfg">
+  <b>Clave de RAWG</b> (gratis en rawg.io/apidocs)<input id="k1" placeholder="Tu API key de RAWG">
+  <b>Token de GitHub</b> (clásico, solo permiso «gist»)<input id="k2" type="password" placeholder="ghp_…">
+  <b>ID del Gist</b> (se rellena solo la primera vez)<input id="k3" placeholder="Se crea automáticamente">
+  <button class="pri" id="sv">Guardar ajustes y sincronizar</button>
+</div>
+<div id="st">Cargando…</div>
+<div id="pan"><span>Seleccionado:</span><input id="nm"><button id="del">Eliminar</button><button id="un">A sin clasificar</button></div>
+<div id="tiers"></div>
+<h2>Sin clasificar</h2>
+<div id="pool" class="zone pool" data-t="pool"></div>
+</main>
+<script>
+const DEF=[["S","#ff7f7f"],["A","#ffbf7f"],["B","#ffdf7f"],["C","#bfff7f"],["D","#7fbfff"]].map(([id,color])=>({id,label:id,color}));
+let tiers=JSON.parse(JSON.stringify(DEF)),games={},sel=null,drag=null,timer=null;
+const $=s=>document.querySelector(s),st=t=>$("#st").textContent=t;
+const cfg=()=>({r:localStorage.getItem("rawg")||"",t:localStorage.getItem("ghtoken")||"",g:localStorage.getItem("gistid")||""});
+function lsSave(){try{localStorage.setItem("tierlist",JSON.stringify({tiers,games}))}catch(e){}}
+function lsLoad(){try{const d=JSON.parse(localStorage.getItem("tierlist")||"null");if(d){tiers=d.tiers||tiers;games=d.games||{}}}catch(e){}}
+const H=t=>({Authorization:"Bearer "+t,Accept:"application/vnd.github+json"});
+function save(){lsSave();clearTimeout(timer);timer=setTimeout(push,1200)}
+async function push(){
+  const c=cfg();if(!c.t){st("Solo guardado en este navegador. Añade tu token de GitHub en Ajustes.");return}
+  const body={files:{"tierlist.json":{content:JSON.stringify({tiers,games})}}};
+  try{
+    let r;
+    if(c.g)r=await fetch("https://api.github.com/gists/"+c.g,{method:"PATCH",headers:H(c.t),body:JSON.stringify(body)});
+    else{r=await fetch("https://api.github.com/gists",{method:"POST",headers:H(c.t),body:JSON.stringify({description:"Tierlist de videojuegos",public:false,...body})});
+      if(r.ok){const j=await r.json();localStorage.setItem("gistid",j.id);$("#k3").value=j.id}}
+    st(r.ok?"Sincronizado con GitHub ✓ ("+new Date().toLocaleTimeString()+")":"Error al sincronizar ("+r.status+"). Revisa el token.");
+  }catch(e){st("Sin conexión con GitHub; guardado solo en el navegador.")}
+}
+async function pull(){
+  const c=cfg();if(!c.t||!c.g)return false;
+  try{const r=await fetch("https://api.github.com/gists/"+c.g,{headers:H(c.t)});if(!r.ok)return false;
+    const j=await r.json(),f=j.files["tierlist.json"];if(!f)return false;
+    const d=JSON.parse(f.content);tiers=d.tiers||tiers;games=d.games||{};lsSave();return true}catch(e){return false}
+}
+function render(){
+  const T=$("#tiers");T.innerHTML="";
+  tiers.forEach(t=>{
+    const row=document.createElement("div");row.className="tier";
+    const lab=document.createElement("div");lab.className="lab";lab.style.background=t.color;lab.contentEditable="true";lab.textContent=t.label;
+    lab.onblur=()=>{const v=lab.textContent.trim()||t.id;if(v!==t.label){t.label=v;save()}};
+    lab.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();lab.blur()}};
+    const z=document.createElement("div");z.className="zone";z.dataset.t=t.id;
+    row.append(lab,z);T.append(row);
+  });
+  document.querySelectorAll(".zone").forEach(z=>{
+    const pool=z.dataset.t==="pool";
+    Object.values(games).filter(g=>pool?!tiers.some(t=>t.id===g.tier):g.tier===z.dataset.t)
+      .sort((a,b)=>(a.order||0)-(b.order||0)).forEach(g=>z.append(card(g)));
+    z.ondragover=e=>{e.preventDefault();z.classList.add("over")};
+    z.ondragleave=()=>z.classList.remove("over");
+    z.ondrop=e=>{e.preventDefault();z.classList.remove("over");if(drag)place(drag,z,e.clientX,e.clientY)};
+    z.onclick=e=>{if(e.target===z&&sel&&games[sel])place(sel,z)};
+  });
+  const g=games[sel];$("#pan").style.display=g?"flex":"none";if(g)$("#nm").value=g.name||"";
+}
+function card(g){
+  const d=document.createElement("div");d.className="g"+(g.id===sel?" sel":"");d.draggable=true;d.title=g.name||"";
+  const i=document.createElement("img");i.src=g.img;i.alt=g.name||"";d.append(i);
+  d.ondragstart=()=>{drag=g.id};d.ondragend=()=>{drag=null};
+  d.onclick=e=>{e.stopPropagation();sel=sel===g.id?null:g.id;render()};
+  return d;
+}
+function inTier(tier){return Object.values(games).filter(o=>tier==="pool"?!tiers.some(t=>t.id===o.tier):o.tier===tier).sort((a,b)=>(a.order||0)-(b.order||0)).map(o=>o.id)}
+function place(id,z,x,y){
+  const tier=z.dataset.t,sibs=[...z.querySelectorAll(".g")];let idx=sibs.length;
+  if(x!=null)for(let k=0;k<sibs.length;k++){const r=sibs[k].getBoundingClientRect();if(y<r.top||(y<r.bottom&&x<r.left+r.width/2)){idx=k;break}}
+  const ids=inTier(tier).filter(i=>i!==id);ids.splice(Math.min(idx,ids.length),0,id);
+  ids.forEach((gid,n)=>{games[gid].tier=tier;games[gid].order=n});
+  sel=null;save();render();
+}
+$("#nm").onchange=()=>{if(games[sel]){games[sel].name=$("#nm").value;save();render()}};
+$("#del").onclick=()=>{if(sel){delete games[sel];sel=null;save();render()}};
+$("#un").onclick=()=>{if(games[sel])place(sel,$("#pool"))};
+function add(name,img){const id="g_"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+  games[id]={id,name,img,tier:"pool",order:inTier("pool").length};save();render()}
+
+let qt;$("#q").oninput=e=>{clearTimeout(qt);const v=e.target.value.trim();if(v.length<2){$("#res").style.display="none";return}qt=setTimeout(()=>search(v),350)};
+async function search(v){
+  const k=cfg().r,R=$("#res");R.style.display="block";
+  if(!k){R.innerHTML="<div>Añade tu clave de RAWG en ⚙ Ajustes.</div>";return}
+  try{const r=await fetch("https://api.rawg.io/api/games?key="+encodeURIComponent(k)+"&page_size=8&search="+encodeURIComponent(v));
+    const j=await r.json();R.innerHTML="";
+    (j.results||[]).forEach(g=>{const d=document.createElement("div"),i=document.createElement("img"),s=document.createElement("span");
+      i.src=g.background_image||"";s.textContent=g.name+(g.released?" ("+g.released.slice(0,4)+")":"");d.append(i,s);
+      d.onclick=()=>{add(g.name,g.background_image||"");R.style.display="none";$("#q").value=""};R.append(d)});
+    if(!R.children.length)R.innerHTML="<div>Sin resultados.</div>";
+  }catch(e){R.innerHTML="<div>No se pudo buscar. Revisa la clave y la conexión.</div>"}
+}
+document.addEventListener("click",e=>{if(!e.target.closest(".bar"))$("#res").style.display="none"});
+function shrink(f){return new Promise((ok,no)=>{const u=URL.createObjectURL(f),im=new Image();
+  im.onload=()=>{const c=document.createElement("canvas");c.width=150;c.height=200;const s=Math.max(150/im.width,200/im.height),w=im.width*s,h=im.height*s;
+    c.getContext("2d").drawImage(im,(150-w)/2,(200-h)/2,w,h);URL.revokeObjectURL(u);ok(c.toDataURL("image/jpeg",.75))};im.onerror=no;im.src=u})}
+async function files(fs){for(const f of fs){if(f.type.startsWith("image/"))try{add(f.name.replace(/\.[^.]+$/,""),await shrink(f))}catch(e){}}}
+$("#up").onchange=e=>{files([...e.target.files]);e.target.value=""};
+document.addEventListener("dragover",e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes("Files"))e.preventDefault()});
+document.addEventListener("drop",e=>{if(e.dataTransfer&&e.dataTransfer.files.length){e.preventDefault();files([...e.dataTransfer.files])}});
+$("#cb").onclick=()=>{const c=cfg();$("#k1").value=c.r;$("#k2").value=c.t;$("#k3").value=c.g;$("#cfg").style.display=$("#cfg").style.display==="block"?"none":"block"};
+$("#sv").onclick=async()=>{localStorage.setItem("rawg",$("#k1").value.trim());localStorage.setItem("ghtoken",$("#k2").value.trim());localStorage.setItem("gistid",$("#k3").value.trim());
+  if(await pull()){render();st("Datos cargados desde tu Gist ✓")}else await push();$("#cfg").style.display="none"};
+(async()=>{lsLoad();render();
+  if(cfg().t&&cfg().g){st("Cargando desde GitHub…");if(await pull()){render();st("Datos cargados desde tu Gist ✓");return}st("No se pudo cargar de GitHub; usando la copia del navegador.");return}
+  st(cfg().t?"Listo.":"Solo guardado en este navegador. Abre ⚙ Ajustes para activar la copia en GitHub.")})();
+</script>
+</body>
+</html>
